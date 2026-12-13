@@ -254,6 +254,43 @@ async function ghConnect() {
 }
 function ghDisconnect() { db.settings.ghToken = ''; save(); toast('اتفصل الجهاز — المفتاح اتشال من المتصفح'); render(); }
 
+
+/* ---------- charts (SVG, no libs) ---------- */
+const C_NAVY = '#17266C', C_TEAL = '#48AAB3', C_AMBER = '#D98324', C_LINE = '#E2E9EF';
+function svgBars(items, opts) {
+  const o = Object.assign({ h: 150, gap: 2, color: C_TEAL, color2: null, labelEvery: 5 }, opts || {});
+  if (!items.length) return '<div class="empty">مفيش بيانات</div>';
+  const W = 320, H = o.h, pad = 18;
+  const max = Math.max.apply(null, items.map(i => o.color2 ? Math.max(i.value, i.value2 || 0) : i.value)) || 1;
+  const bw = (W - pad * 2) / items.length;
+  let bars = '';
+  items.forEach((it, idx) => {
+    const x = pad + idx * bw;
+    const bh = it.value > 0 ? Math.max(3, (it.value / max) * (H - 26)) : 0;
+    bars += '<rect x="' + (x + o.gap / 2).toFixed(1) + '" y="' + (H - 18 - bh).toFixed(1) + '" width="' + Math.max(1, bw - o.gap).toFixed(1) + '" height="' + bh.toFixed(1) + '" rx="2" fill="' + o.color + '"/>';
+    if (o.color2 && it.value2) {
+      const bh2 = Math.max(0, (it.value2 / max) * (H - 26));
+      bars += '<rect x="' + (x + o.gap / 2).toFixed(1) + '" y="' + (H - 18 - bh) + '" width="' + Math.max(1, bw - o.gap).toFixed(1) + '" height="' + bh2.toFixed(1) + '" rx="2" fill="' + o.color2 + '" opacity="0.85"/>';
+    }
+    if (idx % o.labelEvery === 0) bars += '<text x="' + (x + bw / 2).toFixed(1) + '" y="' + (H - 5) + '" font-size="8" fill="#8C9AAE" text-anchor="middle">' + it.label + '</text>';
+  });
+  return '<svg viewBox="0 0 ' + W + ' ' + H + '" width="100%" style="direction:ltr;display:block">' +
+    '<line x1="' + pad + '" y1="' + (H - 18) + '" x2="' + (W - pad) + '" y2="' + (H - 18) + '" stroke="' + C_LINE + '" stroke-width="1"/>' + bars + '</svg>' +
+    '<div class="row" style="justify-content:space-between;margin-top:6px"><span class="hint">أعلى قيمة: ' + money(max) + '</span></div>';
+}
+function svgSplit(parts) {
+  const total = parts.reduce((a, p) => a + p.value, 0);
+  if (!total) return '<div class="empty">مفيش بيانات</div>';
+  let x = 0; let rects = '';
+  parts.forEach(p => {
+    const w = (p.value / total) * 300;
+    if (w > 0) rects += '<rect x="' + x.toFixed(1) + '" y="0" width="' + w.toFixed(1) + '" height="16" fill="' + p.color + '"/>';
+    x += w;
+  });
+  return '<svg viewBox="0 0 300 16" width="100%" height="16" preserveAspectRatio="none" style="direction:ltr;border-radius:6px;overflow:hidden">' + rects + '</svg>' +
+    '<div class="row wrap" style="gap:10px;margin-top:8px">' + parts.map(p => '<span class="hint"><span style="color:' + p.color + '">■</span> ' + p.label + ' ' + money(p.value) + '</span>').join('') + '</div>';
+}
+
 /* ---------- render ---------- */
 function render() {
   applyPrefs();
@@ -449,6 +486,18 @@ function viewShortages() {
 
 function viewReports() {
   const ym = ui.month, t = monthTotals(ym, ui.branch), p = monthTotals(prevMonth(ym), ui.branch);
+  const daySeries = [];
+  for (let d = 1; d <= daysInMonth(ym); d++) {
+    const iso = ym + '-' + String(d).padStart(2, '0');
+    const dt = dayTotals(iso, ui.branch);
+    daySeries.push({ label: String(d), value: dt.sale, value2: dt.expenses });
+  }
+  const monthSeries = [];
+  for (let i = 11; i >= 0; i--) {
+    const d = new Date(ym + '-01T00:00:00'); d.setMonth(d.getMonth() - i);
+    const key = d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0');
+    monthSeries.push({ label: String(d.getMonth() + 1), value: monthTotals(key, ui.branch).sale });
+  }
   const diff = t.net - p.net, pct = p.net ? Math.round((diff / Math.abs(p.net)) * 100) : 0;
   const rows = [];
   for (let d = 1; d <= daysInMonth(ym); d++) {
@@ -467,6 +516,16 @@ function viewReports() {
     <div class="kpi warn"><div class="k">مصروفات</div><div class="v">${money(t.expenses)}</div></div>
     <div class="kpi ok"><div class="k">الصافي</div><div class="v">${money(t.net)}</div></div>
     <div class="kpi navy"><div class="k">عن الشهر اللي فات</div><div class="v" style="font-size:1em">${diff >= 0 ? '▲' : '▼'} ${money(Math.abs(diff))}${p.net ? ' (' + pct + '%)' : ''}</div></div>
+  </div>
+  <div class="card"><h2><span class="dot"></span>بيع الشهر يوم بيوم</h2>
+    ${svgBars(daySeries, { color: C_TEAL, labelEvery: 5 })}
+  </div>
+  <div class="card"><h2><span class="dot"></span>آخر ١٢ شهر — ${esc(bLabel(ui.branch))}</h2>
+    ${svgBars(monthSeries, { color: C_NAVY, labelEvery: 1 })}
+    <div class="hint">الشهور من ١ إلى ١٢ — آخر ١٢ شهر</div>
+  </div>
+  <div class="card"><h2><span class="dot"></span>الشهر ده مقابل اللي فات</h2>
+    ${svgBars([{ label: 'اللي فات', value: p.sale }, { label: 'الشهر ده', value: t.sale }], { color: C_NAVY, labelEvery: 1 })}
   </div>
   <div class="card"><h2><span class="dot"></span>ملخص ${esc(monthLabel(ym))}</h2>
     <table><tbody>
