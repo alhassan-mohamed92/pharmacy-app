@@ -125,10 +125,10 @@ function companyTotals(ym, branch) {
 let dirty = false;
 function updateSyncDot() {
   const d = document.getElementById('syncdot'); if (!d) return;
-  const url = db.settings.syncUrl;
-  d.className = 'dotl ' + (!url ? 'off' : (dirty ? 'off' : 'ok'));
+  const on = !!(db.settings && db.settings.ghToken);
+  d.className = 'dotl ' + (!on ? 'off' : (dirty ? 'off' : 'ok'));
   const lbl = document.getElementById('synclabel');
-  if (lbl) lbl.textContent = !url ? 'البيانات على الجهاز (مفيش مزامنة)' : (dirty ? 'فيه تعديلات مش متزامنة' : 'متزامن');
+  if (lbl) lbl.textContent = !on ? 'البيانات على الجهاز (مفيش مزامنة)' : (dirty ? 'فيه تعديلات لسه بتترفع…' : 'متزامن');
 }
 const SYNC_TYPES = ['sales', 'expenses', 'withdrawals', 'payments', 'shortages', 'drawer'];
 function ensureArrays() {
@@ -171,6 +171,88 @@ async function syncNow(silent) {
     return true;
   } catch (e) { console.error(e); if (!silent) toast('المزامنة فشلت — البيانات محفوظة على الجهاز'); return false; }
 }
+
+
+/* ---------- GitHub sync ---------- */
+const GH_API = 'https://api.github.com';
+const b64enc = (str) => {
+  const bytes = new TextEncoder().encode(str);
+  let bin = '';
+  const chunk = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunk) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + chunk));
+  return btoa(bin);
+};
+const b64dec = (b64) => {
+  const bin = atob(String(b64).replace(/\s/g, ''));
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new TextDecoder().decode(bytes);
+};
+function ghConf() {
+  const st = db.settings || {};
+  return { token: st.ghToken || '', repo: st.ghRepo || 'alhassan-mohamed92/pharmacy-data', path: 'data.json' };
+}
+function ghHeaders(token) {
+  return { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
+}
+async function ghPull() {
+  const c = ghConf();
+  const url = GH_API + '/repos/' + c.repo + '/contents/' + c.path;
+  const r = await fetch(url + '?ref=main&t=' + Date.now(), { headers: ghHeaders(c.token) });
+  if (r.status === 404) return { missing: true };
+  if (!r.ok) throw new Error('pull HTTP ' + r.status);
+  const j = await r.json();
+  const txt = b64dec(j.content || '');
+  return { data: JSON.parse(txt), sha: j.sha };
+}
+async function ghPush(sha) {
+  const c = ghConf();
+  const payload = { v: 1, sales: db.sales, expenses: db.expenses, shortages: db.shortages, withdrawals: db.withdrawals, payments: db.payments, drawer: db.drawer, salaries: db.salaries, companies: db.companies, barcodes: db.barcodes, fixed: db.fixed };
+  const body = { message: 'sync ' + new Date().toISOString(), content: b64enc(JSON.stringify(payload)), branch: 'main' };
+  if (sha) body.sha = sha;
+  const r = await fetch(GH_API + '/repos/' + c.repo + '/contents/' + c.path, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders(c.token)), body: JSON.stringify(body) });
+  if (!r.ok) { const t = await r.text(); throw new Error('push HTTP ' + r.status + ' ' + t.slice(0, 80)); }
+  return true;
+}
+let syncing = false;
+async function ghSync(silent) {
+  const c = ghConf();
+  if (!c.token) { if (!silent) toast('اربط المزامنة الأول بمفتاح الوصول'); return false; }
+  if (syncing) return false;
+  syncing = true; updateSyncDot();
+  try {
+    if (!silent) toast('بيزامن مع GitHub…');
+    const remote = await ghPull();
+    let changed = 0;
+    if (remote.data) {
+      SYNC_TYPES.concat(['salaries', 'fixed']).forEach(t => { try { changed += mergeInto(t, remote.data[t]); } catch (e) { } });
+      if (Array.isArray(remote.data.companies)) remote.data.companies.forEach(x => { if (x && !db.companies.includes(x)) db.companies.push(x); });
+      if (remote.data.barcodes) db.barcodes = Object.assign({}, remote.data.barcodes, db.barcodes);
+      save();
+    }
+    await ghPush(remote.sha);
+    db.settings.lastSync = Date.now(); dirty = false; save();
+    if (!silent) { render(); toast(changed ? ('اتزامن — ' + changed + ' سجل جديد') : 'متزامن'); }
+    return true;
+  } catch (e) {
+    console.error(e);
+    if (!silent) toast('المزامنة فشلت: ' + String(e.message || e).slice(0, 60));
+    return false;
+  } finally { syncing = false; updateSyncDot(); }
+}
+async function ghConnect() {
+  const tok = (document.getElementById('gh_token') || {}).value || '';
+  const repo = ((document.getElementById('gh_repo') || {}).value || '').trim() || 'alhassan-mohamed92/pharmacy-data';
+  if (!tok.trim()) { toast('الصق مفتاح الوصول'); return; }
+  db.settings.ghToken = tok.trim(); db.settings.ghRepo = repo; save();
+  try {
+    const r = await fetch(GH_API + '/repos/' + repo, { headers: ghHeaders(db.settings.ghToken) });
+    if (r.status === 401 || r.status === 403) { db.settings.ghToken = ''; save(); toast('المفتاح مرفوض — اتأكد إنه لسه شغال'); render(); return; }
+    if (!r.ok) { toast('مش لاقي الريبو (' + r.status + ')'); return; }
+    toast('اتربط ✓'); render(); ghSync(false);
+  } catch (e) { toast('مش قادر أوصل GitHub — اتأكد من النت'); }
+}
+function ghDisconnect() { db.settings.ghToken = ''; save(); toast('اتفصل الجهاز — المفتاح اتشال من المتصفح'); render(); }
 
 /* ---------- render ---------- */
 function render() {
@@ -429,14 +511,21 @@ function viewSettings() {
       <button class="ghost grow" onclick="fontScale(-0.1)">A−</button>
     </div>
   </div>
-  <div class="card"><h2><span class="dot"></span>المزامنة</h2>
-    <div class="hint">لو حطيت رابط المزامنة، التعديل بيتحفظ في مكان مشترك وبيبان على أي موبايل، وبيتقرأ منه الإكسل.</div>
-    <label class="f">رابط المزامنة</label>
-    <input id="sync_url" value="${esc(db.settings.syncUrl || '')}" placeholder="https://…">
-    <button class="primary" onclick="saveSyncUrl()">حفظ الرابط</button>
-    <button class="ghost" style="width:100%;margin-top:8px" onclick="syncNow()">مزامنة دلوقتي</button>
-    <div class="syncbar"><span class="dotl" id="syncdot"></span><span id="synclabel"></span></div>
-    <div class="hint">آخر مزامنة: ${db.settings.lastSync ? new Date(db.settings.lastSync).toLocaleString('ar-EG') : 'ولا مرة'}</div>
+  <div class="card"><h2><span class="dot"></span>المزامنة بين الأجهزة</h2>
+    ${db.settings.ghToken ? `
+      <div class="syncbar"><span class="dotl" id="syncdot"></span><span id="synclabel"></span></div>
+      <div class="hint" style="margin-top:6px">الريبو: ${esc(db.settings.ghRepo || '')}</div>
+      <div class="hint">آخر مزامنة: ${db.settings.lastSync ? new Date(db.settings.lastSync).toLocaleString('ar-EG') : 'ولا مرة'}</div>
+      <button class="primary" onclick="ghSync(false)">مزامنة دلوقتي</button>
+      <button class="ghost" style="width:100%;margin-top:8px" onclick="ghDisconnect()">فصل الجهاز (يمسح المفتاح)</button>
+    ` : `
+      <div class="hint">اربط الجهاز بمفتاح الوصول مرة واحدة، وبعدها أي تعديل هنا يبان على أي جهاز تاني مربوط بنفس الريبو.</div>
+      <label class="f">مفتاح الوصول (GitHub)</label>
+      <input id="gh_token" type="password" placeholder="github_pat_…" autocomplete="off">
+      <label class="f">الريبو</label>
+      <input id="gh_repo" value="${esc(db.settings.ghRepo || 'alhassan-mohamed92/pharmacy-data')}">
+      <button class="primary" onclick="ghConnect()">اربط المزامنة</button>
+    `}
   </div>
   <div class="card"><h2><span class="dot"></span>الإكسل والنسخ الاحتياطي</h2>
     <button class="primary" style="margin-top:0" onclick="document.getElementById('json_in').click()">${IC.up} استرجاع نسخة احتياطية (ملف JSON من التطبيق)</button>
@@ -713,7 +802,8 @@ async function boot() {
   if (!db.barcodes || typeof db.barcodes !== 'object') db.barcodes = {};
   applyPrefs();
   render();
-  if (db.settings.syncUrl) syncNow(true);
-  window.addEventListener('online', () => { if (db.settings.syncUrl && dirty) syncNow(true); });
+  if (db.settings.ghToken) setTimeout(() => ghSync(true), 800);
+  window.addEventListener('online', () => { if (db.settings.ghToken && dirty) ghSync(true); });
+  setInterval(() => { if (db.settings.ghToken && dirty && navigator.onLine) ghSync(true); }, 20000);
 }
 document.addEventListener('DOMContentLoaded', boot);
