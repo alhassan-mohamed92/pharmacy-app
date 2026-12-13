@@ -14,7 +14,7 @@ const DEFAULT_DB = () => ({
     'فالكون تجميل', 'مراجعة المتحدة', 'هاي فارما', 'سفنكس فارما', 'الأقصر الدولية', 'كاش شهر', 'تجميل', 'أخرى',
     'مالتي فارما', 'كاش', 'مكتب الاتحاد', 'مكتب الرازي', 'الطارق', 'مكتب الاخوة', 'مشتريات', 'مسحوبات من ياسر', 'مشتريات ادوية'],
   barcodes: {},
-  settings: { theme: 'light', font: 1, branch: 'naser', syncUrl: '', lastSync: 0 },
+  settings: { theme: 'light', font: 1, branch: 'naser', lastSync: 0 },
   meta: { createdAt: Date.now(), version: APP_VERSION }
 });
 
@@ -149,27 +149,6 @@ function mergeInto(type, incoming) {
   });
   db[type] = Array.from(map.values());
   return changed;
-}
-async function syncNow(silent) {
-  const url = (db.settings.syncUrl || '').trim();
-  if (!url) { if (!silent) toast('مفيش رابط مزامنة في الإعدادات'); return false; }
-  try {
-    if (!silent) toast('بيزامن…');
-    const res = await fetch(url + (url.includes('?') ? '&' : '?') + 'action=all', { method: 'GET', redirect: 'follow' });
-    if (!res.ok) throw new Error('HTTP ' + res.status);
-    const remote = await res.json();
-    let changed = 0;
-    SYNC_TYPES.forEach(t => { changed += mergeInto(t, remote[t]); });
-    save();
-    const payload = { action: 'bulk' };
-    SYNC_TYPES.forEach(t => payload[t] = db[t]);
-    payload.companies = db.companies; payload.barcodes = db.barcodes;
-    const pr = await fetch(url, { method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(payload) });
-    if (!pr.ok) throw new Error('HTTP ' + pr.status);
-    dirty = false; db.settings.lastSync = Date.now(); save(); updateSyncDot(); render();
-    if (!silent) toast(changed ? ('اتزامن — اتحدّث ' + changed + ' سجل') : 'متزامن');
-    return true;
-  } catch (e) { console.error(e); if (!silent) toast('المزامنة فشلت — البيانات محفوظة على الجهاز'); return false; }
 }
 
 
@@ -911,7 +890,6 @@ function openSheet(html) {
   s.innerHTML = '<div class="inner">' + html + '</div>'; s.classList.add('open');
 }
 function closeSheet() { const s = document.getElementById('sheet'); if (s) s.classList.remove('open'); }
-function saveSyncUrl() { db.settings.syncUrl = (document.getElementById('sync_url').value || '').trim(); save(); toast('اتحفظ'); render(); syncNow(true); }
 
 /* ---------- excel / backup ---------- */
 function rowsFor(type) {
