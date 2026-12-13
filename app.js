@@ -317,6 +317,68 @@ function svgSplit(parts) {
     '<div class="row wrap" style="gap:10px;margin-top:8px">' + parts.map(p => '<span class="hint"><span style="color:' + p.color + '">■</span> ' + p.label + ' ' + money(p.value) + '</span>').join('') + '</div>';
 }
 
+function kfmt(v) { const x = n(v); if (Math.abs(x) >= 1000) { const k = x / 1000; return (Math.abs(k) >= 10 ? Math.round(k) : k.toFixed(1).replace(/\.0$/, '')) + 'k'; } return String(Math.round(x)); }
+function svgGrouped(items, opts) {
+  const o = Object.assign({ h: 170, barW: 13, gapIn: 4, gapOut: 16 }, opts || {});
+  if (!items.length) return '<div class="empty">مفيش بيانات</div>';
+  const max = Math.max.apply(null, items.map(i => Math.max(i.a || 0, i.b || 0))) || 1;
+  const groupW = o.barW * 2 + o.gapIn + o.gapOut;
+  const W = items.length * groupW + 16, H = o.h, baseY = H - 20, top = 18;
+  let g = '';
+  items.forEach((it, i) => {
+    const x0 = 8 + i * groupW + o.gapOut / 2;
+    const ha = (it.a || 0) > 0 ? Math.max(2, (it.a / max) * (baseY - top)) : 0;
+    const hb = (it.b || 0) > 0 ? Math.max(2, (it.b / max) * (baseY - top)) : 0;
+    g += '<rect x="' + x0.toFixed(1) + '" y="' + (baseY - ha).toFixed(1) + '" width="' + o.barW + '" height="' + ha.toFixed(1) + '" rx="2" fill="' + C_TEAL + '"/>';
+    g += '<rect x="' + (x0 + o.barW + o.gapIn).toFixed(1) + '" y="' + (baseY - hb).toFixed(1) + '" width="' + o.barW + '" height="' + hb.toFixed(1) + '" rx="2" fill="' + C_NAVY + '"/>';
+    if (it.a) g += '<text x="' + (x0 + o.barW / 2).toFixed(1) + '" y="' + (baseY - ha - 4).toFixed(1) + '" font-size="9" fill="#5A6B85" text-anchor="middle">' + kfmt(it.a) + '</text>';
+    if (it.b) g += '<text x="' + (x0 + o.barW * 1.5 + o.gapIn).toFixed(1) + '" y="' + (baseY - hb - 4).toFixed(1) + '" font-size="9" fill="#5A6B85" text-anchor="middle">' + kfmt(it.b) + '</text>';
+    g += '<text x="' + (x0 + o.barW + o.gapIn / 2).toFixed(1) + '" y="' + (H - 6) + '" font-size="9" fill="#8C9AAE" text-anchor="middle">' + it.label + '</text>';
+  });
+  return '<div style="overflow-x:auto;direction:ltr;-webkit-overflow-scrolling:touch"><svg viewBox="0 0 ' + W + ' ' + H + '" style="direction:ltr;display:block;width:' + Math.max(320, W) + 'px;height:' + H + 'px">' +
+    '<line x1="6" y1="' + baseY + '" x2="' + (W - 6) + '" y2="' + baseY + '" stroke="' + C_LINE + '"/>' + g + '</svg></div>' +
+    '<div class="row wrap" style="gap:12px;margin-top:6px;justify-content:flex-end"><span class="hint"><span style="color:' + C_TEAL + '">■</span> بيع</span><span class="hint"><span style="color:' + C_NAVY + '">■</span> مصروفات</span></div>';
+}
+function svgStacked(items, opts) {
+  const o = Object.assign({ h: 170, barW: 20, gapOut: 14 }, opts || {});
+  if (!items.length) return '<div class="empty">مفيش بيانات</div>';
+  const totals = items.map(i => i.parts.reduce((a, p) => a + (p.v || 0), 0));
+  const max = Math.max.apply(null, totals) || 1;
+  const W = items.length * (o.barW + o.gapOut) + 16, H = o.h, baseY = H - 20, top = 18;
+  let g = '';
+  items.forEach((it, i) => {
+    const x = 8 + i * (o.barW + o.gapOut) + o.gapOut / 2;
+    let y = baseY;
+    it.parts.forEach(p => {
+      const h = p.v > 0 ? Math.max(1, (p.v / max) * (baseY - top)) : 0;
+      if (h > 0) { y -= h; g += '<rect x="' + x.toFixed(1) + '" y="' + y.toFixed(1) + '" width="' + o.barW + '" height="' + h.toFixed(1) + '" fill="' + p.color + '"/>'; }
+    });
+    if (totals[i]) g += '<text x="' + (x + o.barW / 2).toFixed(1) + '" y="' + (y - 4).toFixed(1) + '" font-size="9" fill="#5A6B85" text-anchor="middle">' + kfmt(totals[i]) + '</text>';
+    g += '<text x="' + (x + o.barW / 2).toFixed(1) + '" y="' + (H - 6) + '" font-size="9" fill="#8C9AAE" text-anchor="middle">' + it.label + '</text>';
+  });
+  return '<div style="overflow-x:auto;direction:ltr;-webkit-overflow-scrolling:touch"><svg viewBox="0 0 ' + W + ' ' + H + '" style="direction:ltr;display:block;width:' + Math.max(320, W) + 'px;height:' + H + 'px">' +
+    '<line x1="6" y1="' + baseY + '" x2="' + (W - 6) + '" y2="' + baseY + '" stroke="' + C_LINE + '"/>' + g + '</svg></div>';
+}
+function svgDayBars(items, opts) {
+  const o = Object.assign({ h: 190, barW: 20, gapOut: 8 }, opts || {});
+  if (!items.length) return '<div class="empty">مفيش بيانات</div>';
+  const max = Math.max.apply(null, items.map(i => i.value || 0)) || 1;
+  const padL = 34, W = padL + items.length * (o.barW + o.gapOut) + 10, H = o.h, baseY = H - 22, top = 14;
+  let g = '';
+  [0, 0.5, 1].forEach(f => {
+    const y = baseY - f * (baseY - top);
+    g += '<line x1="' + padL + '" y1="' + y.toFixed(1) + '" x2="' + (W - 6) + '" y2="' + y.toFixed(1) + '" stroke="' + C_LINE + '" stroke-dasharray="' + (f ? '3 3' : '0') + '"/>';
+    g += '<text x="' + (padL - 5) + '" y="' + (y + 3).toFixed(1) + '" font-size="8" fill="#8C9AAE" text-anchor="end">' + kfmt(max * f) + '</text>';
+  });
+  items.forEach((it, i) => {
+    const x = padL + i * (o.barW + o.gapOut) + o.gapOut / 2;
+    const h = (it.value || 0) > 0 ? Math.max(2, (it.value / max) * (baseY - top)) : 0;
+    if (h > 0) g += '<rect x="' + x.toFixed(1) + '" y="' + (baseY - h).toFixed(1) + '" width="' + o.barW + '" height="' + h.toFixed(1) + '" rx="2" fill="' + C_TEAL + '"/>';
+    g += '<text x="' + (x + o.barW / 2).toFixed(1) + '" y="' + (H - 6) + '" font-size="9" fill="#8C9AAE" text-anchor="middle">' + it.label + '</text>';
+  });
+  return '<div style="overflow-x:auto;direction:ltr;-webkit-overflow-scrolling:touch"><svg viewBox="0 0 ' + W + ' ' + H + '" style="direction:ltr;display:block;width:' + Math.max(320, W) + 'px;height:' + H + 'px">' + g + '</svg></div>';
+}
+
 /* ---------- render ---------- */
 function render() {
   applyPrefs();
@@ -373,6 +435,35 @@ function viewToday() {
       <button class="primary" onclick="saveSale()">حفظ بيع اليوم</button>
     `}
   </div>
+
+  <div class="card">
+    <div class="row" style="align-items:center;gap:8px">
+      <h2 style="margin:0"><span class="dot"></span>دعم الدرج</h2>
+      <div class="spacer" style="flex:1"></div>
+      <button class="primary" style="width:auto;padding:8px 14px;font-size:.95em" onclick="openDrawerSheet()">+ دعم الدرج</button>
+    </div>
+    ${(() => { const dr = drawerRecs(ui.date, ui.branch), dm = drawerMonthRecs(ui.month, ui.branch);
+      const ds = dr.reduce((a, r) => a + n(r.amount), 0), ms = dm.reduce((a, r) => a + n(r.amount), 0);
+      return dr.length ? `<div class="row" style="margin-top:10px;align-items:flex-end"><div class="grow"><div class="hint">دعم النهاردة</div><div style="font-size:1.35em;font-weight:800;color:#1F9D55">${money(ds)}</div></div><div class="hint">${dr.length} سجل</div></div>
+      <ul class="list">${dr.map(r => `<li class="item"><div class="grow"><div class="t">${esc(r.source || '—')} · ${esc(bLabel(r.branch))}</div>${r.note ? `<div class="d">${esc(r.note)}</div>` : ''}</div><div class="amt" style="color:#1F9D55">+${money(r.amount)}</div><button class="mini danger" onclick="delDrawer('${r.id}')">${IC.trash}</button></li>`).join('')}</ul>`
+      : '<div class="empty">مفيش دعم درج مسجل النهاردة.</div>' + (dm.length ? `<div class="hint" style="margin-top:6px">${dm.length} سجل الشهر ده</div>` : '');
+    })()}
+    <div class="sep"></div>
+    <div class="row"><span class="hint">إجمالي ${esc(monthLabel(ui.month))}</span><div style="flex:1"></div><b>${money(drawerMonthRecs(ui.month, ui.branch).reduce((a, r) => a + n(r.amount), 0))}</b></div>
+    <div class="hint" style="margin-top:6px;color:#8C9AAE">دعم الدرج مش بيع ومش مصروف — خارج الصافي التشغيلي</div>
+  </div>
+  <div class="sheet" id="drawerSheet"><div class="inner">
+    <h3>إضافة دعم درج</h3>
+    <label class="f">التاريخ</label><input id="d_date" type="date" value="${ui.date}">
+    <label class="f">الفرع</label>
+    <select id="d_branch"><option value="naser">النواصر</option><option value="abugadal">أبو جدال</option></select>
+    <label class="f">المصدر</label>
+    <div class="row" style="gap:8px"><div class="grow"><input id="d_source" placeholder="مصدر الدعم"></div><button class="ghost" style="width:auto;padding:0 14px" onclick="document.getElementById('d_source').value='الحسن'">الحسن</button></div>
+    <label class="f">المبلغ</label><input id="d_amount" type="number" inputmode="decimal" placeholder="0">
+    <label class="f">ملاحظة (اختياري)</label><input id="d_note" placeholder="اختياري">
+    <button class="primary" onclick="addDrawer()">حفظ</button>
+    <button class="ghost" style="width:100%;margin-top:8px" onclick="document.getElementById('drawerSheet').classList.remove('open')">إلغاء</button>
+  </div></div>
 
   <div class="card">
     <h2><span class="dot"></span>مصروفات اليوم</h2>
@@ -536,6 +627,18 @@ function viewReports() {
     if (dt.hasSale || dt.expenses || dt.withdrawals) rows.push({ d, ...dt });
   }
   const all = monthTotals(ym, null);
+  const year = ym.slice(0, 4);
+  const yKeys = AR_MONTHS.map((nm, i) => year + '-' + String(i + 1).padStart(2, '0'));
+  const yPair = yKeys.map((k, i) => { const mt = monthTotals(k, ui.branch); return { label: AR_MONTHS[i], a: mt.sale, b: mt.expenses }; });
+  const splitBars = yKeys.map((k, i) => {
+    const rows = alive('sales', r => r.date.startsWith(k) && r.branch === ui.branch);
+    return { label: AR_MONTHS[i], parts: [
+      { v: rows.reduce((a, r) => a + n(r.cash), 0), color: C_TEAL },
+      { v: rows.reduce((a, r) => a + n(r.visa), 0), color: C_NAVY },
+      { v: rows.reduce((a, r) => a + n(r.credit), 0), color: C_AMBER }] };
+  });
+  const hasSplit = splitBars.some(b => b.parts.some(x => x.v > 0));
+  const ySale = yKeys.map((k, i) => ({ label: AR_MONTHS[i], value: monthTotals(k, ui.branch).sale }));
   const years = Array.from(new Set(alive('sales').map(r => r.date.slice(0, 4)))).sort();
   return `
   <div class="card"><div class="row wrap" style="gap:10px">
@@ -548,15 +651,19 @@ function viewReports() {
     <div class="kpi ok"><div class="k">الصافي</div><div class="v">${money(t.net)}</div></div>
     <div class="kpi navy"><div class="k">عن الشهر اللي فات</div><div class="v" style="font-size:1em">${diff >= 0 ? '▲' : '▼'} ${money(Math.abs(diff))}${p.net ? ' (' + pct + '%)' : ''}</div></div>
   </div>
-  <div class="card"><h2><span class="dot"></span>بيع الشهر يوم بيوم</h2>
-    ${svgBars(daySeries, { color: C_TEAL, labelEvery: 5 })}
+  <div class="card"><h2><span class="dot"></span>تقرير ${esc(String(year))} — بيع ومصروفات كل شهر</h2>
+    ${svgGrouped(yPair, { h: 175 })}
+    <div class="hint" style="margin-top:6px">يناير-ديسمبر ${esc(String(year))} — اسحب لليسار تشوف باقي الشهور.</div>
   </div>
-  <div class="card"><h2><span class="dot"></span>آخر ١٢ شهر — ${esc(bLabel(ui.branch))}</h2>
-    ${svgBars(monthSeries, { color: C_NAVY, labelEvery: 1 })}
-    <div class="hint">الشهور من ١ إلى ١٢ — آخر ١٢ شهر</div>
+  <div class="card"><h2><span class="dot"></span>شهور ${esc(String(year))} — بيع ومصروفات</h2>
+    <div style="height:165px;overflow:hidden">${svgGrouped(yPair, { h: 165 })}</div>
   </div>
-  <div class="card"><h2><span class="dot"></span>الشهر ده مقابل اللي فات</h2>
-    ${svgBars([{ label: 'اللي فات', value: p.sale }, { label: 'الشهر ده', value: t.sale }], { color: C_NAVY, labelEvery: 1 })}
+  <div class="card"><h2><span class="dot"></span>طريقة البيع — شهور ${esc(String(year))}</h2>
+    ${hasSplit ? svgStacked(splitBars, { h: 165 }) + '<div class="row wrap" style="gap:12px;margin-top:6px;justify-content:flex-end"><span class="hint"><span style="color:' + C_TEAL + '">■</span> كاش</span><span class="hint"><span style="color:' + C_NAVY + '">■</span> فيزا</span><span class="hint"><span style="color:' + C_AMBER + '">■</span> آجل</span></div>'
+      : '<div class="hint" style="margin-bottom:6px">إجمالي البيع</div>' + svgDayBars(ySale, { h: 165 }) + '<div class="hint" style="margin-top:6px">التفصيل كاش/فيزا/آجل بيبدأ من الأيام اللي اتسجلت في التطبيق.</div>'}
+  </div>
+  <div class="card"><h2><span class="dot"></span>بيع ${esc(monthLabel(ym))} يوم بيوم</h2>
+    ${svgDayBars(daySeries, { h: 190 })}
   </div>
   <div class="card"><h2><span class="dot"></span>ملخص ${esc(monthLabel(ym))}</h2>
     <table><tbody>
@@ -714,6 +821,19 @@ function addShortage() {
 }
 function toggleShortage(id) { const r = db.shortages.find(x => x.id === id); if (!r) return; upsert('shortages', { id, done: !r.done }); render(); }
 function delShortage(id) { remove('shortages', id); render(); }
+function drawerRecs(date, branch) { return alive('drawer', r => r.date === date && r.branch === branch); }
+function drawerMonthRecs(ym, branch) { return alive('drawer', r => r.date.startsWith(ym) && r.branch === branch); }
+function openDrawerSheet() { const s = document.getElementById('drawerSheet'); if (s) s.classList.add('open'); }
+function addDrawer() {
+  const amount = n(val('d_amount'));
+  if (!amount) { toast('اكتب المبلغ'); return; }
+  const sel = document.getElementById('d_branch');
+  upsert('drawer', { id: uid(), date: val('d_date') || ui.date, branch: sel ? sel.value : ui.branch, source: val('d_source') || '', amount, note: val('d_note') || '', sent: false });
+  const s = document.getElementById('drawerSheet'); if (s) s.classList.remove('open');
+  toast('اتحفظ دعم الدرج — ' + money(amount)); render();
+}
+function delDrawer(id) { if (!confirm('تحذف سجل دعم الدرج ده؟')) return; remove('drawer', id); render(); }
+
 function copyShortages() {
   const rows = alive('shortages').filter(r => !r.done);
   const txt = 'نواقص صيدلية الحسن والحسين — ' + dayLabel(todayISO()) + '\n' + rows.map((r, i) => (i + 1) + '. ' + r.name + (r.qty ? ' — كمية ' + r.qty : '')).join('\n');
