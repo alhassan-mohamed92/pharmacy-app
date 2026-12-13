@@ -195,19 +195,44 @@ function ghConf() {
 function ghHeaders(token) {
   return { Authorization: 'Bearer ' + token, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' };
 }
+function ghCounts(d) {
+  const o = {};
+  if (!d) return o;
+  ['sales', 'expenses', 'withdrawals', 'payments', 'shortages', 'drawer'].forEach(t => { o[t] = Array.isArray(d[t]) ? d[t].length : 0; });
+  return o;
+}
 async function ghPull() {
   const c = ghConf();
   const url = GH_API + '/repos/' + c.repo + '/contents/' + c.path;
-  const r = await fetch(url + '?ref=main&t=' + Date.now(), { headers: ghHeaders(c.token) });
-  if (r.status === 404) return { missing: true };
-  if (!r.ok) throw new Error('pull HTTP ' + r.status);
-  const j = await r.json();
-  const txt = b64dec(j.content || '');
-  return { data: JSON.parse(txt), sha: j.sha };
+  const meta = await fetch(url + '?ref=main&t=' + Date.now(), { headers: ghHeaders(c.token) });
+  if (meta.status === 404) return { missing: true };
+  if (meta.status === 401 || meta.status === 403) throw new Error('المفتاح مرفوض — اتأكد إنه لسه شغال');
+  if (!meta.ok) throw new Error('قراءة الريبو فشلت (HTTP ' + meta.status + ') — مش هكتب أي حاجة');
+  const j = await meta.json();
+  const sha = j && j.sha;
+  let txt = '';
+  if (j && j.content && j.encoding !== 'none') {
+    txt = b64dec(j.content);
+  } else {
+    const raw = await fetch(url + '?ref=main&t=' + Date.now(), { headers: Object.assign({}, ghHeaders(c.token), { Accept: 'application/vnd.github.raw' }) });
+    if (!raw.ok) throw new Error('تحميل الملف من الريبو فشل (HTTP ' + raw.status + ') — مش هكتب أي حاجة');
+    txt = await raw.text();
+  }
+  if (!txt || !txt.trim()) throw new Error('ملف الريبو رجع فاضي — المزامنة اتوقفت ومحصلش أي كتابة');
+  let data;
+  try { data = JSON.parse(txt); }
+  catch (e) { throw new Error('ملف الريبو مش JSON سليم — المزامنة اتوقفت ومحصلش أي كتابة'); }
+  return { data: data, sha: sha };
 }
-async function ghPush(sha) {
+async function ghPush(sha, remoteCounts) {
   const c = ghConf();
   const payload = { v: 1, sales: db.sales, expenses: db.expenses, shortages: db.shortages, withdrawals: db.withdrawals, payments: db.payments, drawer: db.drawer, salaries: db.salaries, companies: db.companies, barcodes: db.barcodes, fixed: db.fixed };
+  const mine = ghCounts(payload);
+  if (!mine.sales && !mine.expenses && !mine.withdrawals && !mine.payments) throw new Error('مفيش بيانات على الجهاز — مش هرفع ملف فاضي');
+  if (remoteCounts) {
+    const bad = Object.keys(remoteCounts).filter(k => (mine[k] || 0) < remoteCounts[k]);
+    if (bad.length) throw new Error('الرفع اتوقف: الريبو فيه سجلات أكتر من الجهاز (' + bad.join('، ') + ')');
+  }
   const body = { message: 'sync ' + new Date().toISOString(), content: b64enc(JSON.stringify(payload)), branch: 'main' };
   if (sha) body.sha = sha;
   const r = await fetch(GH_API + '/repos/' + c.repo + '/contents/' + c.path, { method: 'PUT', headers: Object.assign({ 'Content-Type': 'application/json' }, ghHeaders(c.token)), body: JSON.stringify(body) });
@@ -224,13 +249,14 @@ async function ghSync(silent) {
     if (!silent) toast('بيزامن مع GitHub…');
     const remote = await ghPull();
     let changed = 0;
+    const remoteCounts = remote.data ? ghCounts(remote.data) : null;
     if (remote.data) {
       SYNC_TYPES.concat(['salaries', 'fixed']).forEach(t => { try { changed += mergeInto(t, remote.data[t]); } catch (e) { } });
       if (Array.isArray(remote.data.companies)) remote.data.companies.forEach(x => { if (x && !db.companies.includes(x)) db.companies.push(x); });
       if (remote.data.barcodes) db.barcodes = Object.assign({}, remote.data.barcodes, db.barcodes);
       save();
     }
-    await ghPush(remote.sha);
+    await ghPush(remote.sha, remoteCounts);
     db.settings.lastSync = Date.now(); dirty = false; save();
     if (!silent) { render(); toast(changed ? ('اتزامن — ' + changed + ' سجل جديد') : 'متزامن'); }
     return true;
