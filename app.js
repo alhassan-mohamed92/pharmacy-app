@@ -489,7 +489,7 @@ function viewShortages() {
       <div style="width:90px"><label class="f">الكمية</label><input id="sh_qty" type="number" inputmode="numeric" placeholder="1"></div>
     </div>
     <div class="row" style="gap:8px">
-      <div class="grow"><label class="f">باركود (اختياري)</label><input id="sh_barcode" placeholder="امسح أو اكتب"></div>
+      <div class="grow"><label class="f">باركود (اختياري)</label><input id="sh_barcode" placeholder="امسح أو اكتب" oninput="dictFill(this.value)"></div>
       <button class="ghost" style="align-self:flex-end" onclick="openScanner()">${IC.cam} مسح</button>
     </div>
     <label class="f">ملاحظة</label><input id="sh_note" placeholder="اختياري">
@@ -507,6 +507,11 @@ function viewShortages() {
     <h3>مسح باركود</h3><video id="cam" playsinline muted></video>
     <div class="hint" style="margin-top:8px" id="scanmsg">وجّه الكاميرا على الباركود</div>
     <button class="ghost" style="width:100%;margin-top:10px" onclick="closeScanner()">إغلاق</button>
+  </div></div>
+  <div class="sheet" id="dictSheet"><div class="inner">
+    <h3>الباركود ده عليه أكتر من صنف — اختار</h3>
+    <div id="dictList"></div>
+    <button class="ghost" style="width:100%;margin-top:10px" onclick="document.getElementById('dictSheet').classList.remove('open')">إلغاء</button>
   </div></div>`;
 }
 
@@ -715,6 +720,40 @@ function copyShortages() {
   navigator.clipboard.writeText(txt).then(() => toast('اتنسخت القايمة'), () => toast('مش قادر أنسخ'));
 }
 
+/* ---------- barcode dictionary (from 2.9.3) ---------- */
+function dictItems(bc) {
+  const d = window.BARCODE_DB;
+  if (!d || !bc) return null;
+  const k = String(bc).replace(/\s/g, '');
+  const v = d[k];
+  return (v && v.length) ? v : null;
+}
+function dictFill(bc) {
+  const items = dictItems(bc);
+  if (!items) return false;
+  const nameEl = document.getElementById('sh_name');
+  if (!nameEl) return false;
+  if (items.length === 1) { if (!nameEl.value) nameEl.value = items[0][0]; return true; }
+  dictPick(bc, items);
+  return true;
+}
+function dictPick(bc, items) {
+  const sheet = document.getElementById('dictSheet');
+  const box = document.getElementById('dictList');
+  if (!sheet || !box) return;
+  window.__dictItems = items;
+  box.innerHTML = items.map((it, i) => '<button class="ghost" style="width:100%;margin-top:6px;text-align:right" onclick="dictChoose(' + i + ')">' + esc(it[0]) + (it[3] ? ' — ' + esc(it[3]) : '') + '</button>').join('');
+  sheet.classList.add('open');
+}
+function dictChoose(i) {
+  const items = window.__dictItems || [];
+  const it = items[i];
+  const nameEl = document.getElementById('sh_name');
+  if (it && nameEl) nameEl.value = it[0];
+  const s = document.getElementById('dictSheet'); if (s) s.classList.remove('open');
+  if (it) toast('اتاختار: ' + it[0]);
+}
+
 /* scanner */
 let scanStream = null, scanTimer = null;
 function openScanner() {
@@ -730,13 +769,15 @@ function openScanner() {
         if (codes && codes.length) {
           const bc = codes[0].rawValue;
           document.getElementById('sh_barcode').value = bc;
-          const known = (db.barcodes || {})[bc] || (db.shortages.find(s => s.barcode === bc) || {}).name;
-          if (known && !document.getElementById('sh_name').value) document.getElementById('sh_name').value = known;
+          const items = dictItems(bc);
+          if (items && items.length === 1) { const nm = document.getElementById('sh_name'); if (nm && !nm.value) nm.value = items[0][0]; }
+          else if (items && items.length > 1) { dictPick(bc, items); }
+          else { const known = (db.barcodes || {})[bc] || (db.shortages.find(s => s.barcode === bc) || {}).name; if (known && !document.getElementById('sh_name').value) document.getElementById('sh_name').value = known; }
           toast('اتقرأ: ' + bc); closeScanner();
         }
       } catch (e) { }
     }, 400);
-  }).catch(() => { if (msg) msg.textContent = 'مش قادر أفتح الكاميرا — اكتب الباركود بإيدك'; });
+  }).catch(err => { if (msg) msg.textContent = 'مش قادر أفتح الكاميرا (' + ((err && (err.name || err.message)) || '') + ') — اكتب الباركود بإيدك'; });
 }
 function closeScanner() {
   if (scanTimer) { clearInterval(scanTimer); scanTimer = null; }
