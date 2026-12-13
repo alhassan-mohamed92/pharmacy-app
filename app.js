@@ -438,7 +438,7 @@ function viewSettings() {
     <div class="sep"></div>
     <button class="ghost" style="width:100%" onclick="exportJson()">${IC.down} نسخة احتياطية كاملة (JSON)</button>
     <button class="ghost" style="width:100%;margin-top:8px" onclick="document.getElementById('json_in').click()">${IC.up} استرجاع نسخة احتياطية</button>
-    <input type="file" id="json_in" accept=".json,application/json" style="display:none" onchange="importJson(this.files[0])">
+    <input type="file" id="json_in" accept="*/*" style="display:none" onchange="importJson(this.files[0])">
   </div>
   <div class="card"><h2><span class="dot"></span>الأرقام في الجهاز</h2>
     <table><tbody>
@@ -632,15 +632,31 @@ function exportJson() {
 }
 function importJson(file) {
   if (!file) return;
+  const kb = Math.max(1, Math.round(file.size / 1024));
+  if (!file.size) { toast('الملف فاضي (٠ ك.ب) — نزّله تاني واختاره من «التنزيلات»'); return; }
   const fr = new FileReader();
+  fr.onerror = () => toast('مش قادر أقرا الملف من الموبايل — جرّب تختاره من مجلد «التنزيلات»');
   fr.onload = e => {
-    try {
-      const d = JSON.parse(e.target.result);
-      const res = applyBackup(d);
-      save(); dirty = true; toast('اترجعت: ' + res); render();
-    } catch (err) { console.error(err); toast('الملف مش مقروء'); }
+    let txt = String((e.target && e.target.result) || '');
+    txt = txt.replace(/^\uFEFF/, '').trim();
+    let d = null;
+    try { d = JSON.parse(txt); }
+    catch (err) {
+      toast('الملف مش JSON صالح (' + kb + ' ك.ب) — ' + String(err && err.message || '').slice(0, 40));
+      return;
+    }
+    if (!d || (!d.sales && !d.expenses && !d.withdrawals && !d.payments)) {
+      toast('الملف مفتوح بس مفيش جواه بيانات صيدلية (اسمه: ' + (file.name || '') + ')');
+      return;
+    }
+    let res = '';
+    try { res = applyBackup(d); }
+    catch (err) { toast('الاسترجاع وقف عند القراءة: ' + String(err && err.message || err).slice(0, 50)); return; }
+    dirty = true; save();
+    try { render(); } catch (err) { }
+    toast('اترجعت: ' + res);
   };
-  fr.readAsText(file);
+  fr.readAsText(file, 'utf-8');
 }
 function applyBackup(d) {
   let added = 0;
