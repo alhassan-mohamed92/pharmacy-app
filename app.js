@@ -2,7 +2,7 @@
 /* ============ صيدلية الحسن والحسين — نسخة الويب ============ */
 /* نفس نموذج بيانات التطبيق (v1): sales / expenses / withdrawals / payments / shortages / drawer / companies / barcodes */
 
-const APP_VERSION = '1.0.0-web';
+const APP_VERSION = '1.1.0-web (13-12)';
 const BRANCH_LABEL = { naser: 'النواصر', abugadal: 'أبو جدال' };
 const CLOSED_BRANCHES = { abugadal: true };
 
@@ -439,13 +439,14 @@ function viewSettings() {
     <div class="hint">آخر مزامنة: ${db.settings.lastSync ? new Date(db.settings.lastSync).toLocaleString('ar-EG') : 'ولا مرة'}</div>
   </div>
   <div class="card"><h2><span class="dot"></span>الإكسل والنسخ الاحتياطي</h2>
-    <button class="ghost" style="width:100%" onclick="exportExcel()">${IC.down} تصدير إكسل (xlsx)</button>
-    <button class="ghost" style="width:100%;margin-top:8px" onclick="document.getElementById('xlsx_in').click()">${IC.up} استيراد من إكسل</button>
-    <input type="file" id="xlsx_in" accept=".xlsx,.xls" style="display:none" onchange="importExcel(this.files[0])">
-    <div class="sep"></div>
-    <button class="ghost" style="width:100%" onclick="exportJson()">${IC.down} نسخة احتياطية كاملة (JSON)</button>
-    <button class="ghost" style="width:100%;margin-top:8px" onclick="document.getElementById('json_in').click()">${IC.up} استرجاع نسخة احتياطية</button>
+    <button class="primary" style="margin-top:0" onclick="document.getElementById('json_in').click()">${IC.up} استرجاع نسخة احتياطية (ملف JSON من التطبيق)</button>
     <input type="file" id="json_in" accept="*/*" style="display:none" onchange="importJson(this.files[0])">
+    <button class="ghost" style="width:100%;margin-top:8px" onclick="exportJson()">${IC.down} تنزيل نسخة احتياطية (JSON)</button>
+    <div class="sep"></div>
+    <div class="hint">الإكسل للتصدير والمراجعة على الكمبيوتر:</div>
+    <button class="ghost" style="width:100%" onclick="exportExcel()">${IC.down} تصدير إكسل (xlsx)</button>
+    <button class="ghost" style="width:100%;margin-top:8px" onclick="document.getElementById('xlsx_in').click()">${IC.up} استيراد بيانات من ملف إكسل (xlsx)</button>
+    <input type="file" id="xlsx_in" accept=".xlsx,.xls,.json" style="display:none" onchange="importExcel(this.files[0])">
   </div>
   <div class="card"><h2><span class="dot"></span>الأرقام في الجهاز</h2>
     <table><tbody>
@@ -609,7 +610,9 @@ function exportExcel() {
   toast('اتصدّر ملف الإكسل');
 }
 function importExcel(file) {
-  if (!file || typeof XLSX === 'undefined') return;
+  if (!file) return;
+  if (/\.json$/i.test(file.name || '')) { importJson(file); return; }
+  if (typeof XLSX === 'undefined') { toast('مكتبة الإكسل مش محمّلة — جرّب تحدّث الصفحة'); return; }
   const fr = new FileReader();
   fr.onload = e => {
     try {
@@ -626,7 +629,7 @@ function importExcel(file) {
       (sh('دفعات') || []).forEach(r => { if (!r['التاريخ'] || !r['الشركة']) return;
         upsert('payments', { id: uid(), date: String(r['التاريخ']).slice(0, 10), branch: bid(r['الفرع']), company: r['الشركة'], amount: n(r['المبلغ']), note: r['ملاحظة'] || '' }); added++; });
       toast('اتقرأ ' + added + ' سجل من الإكسل'); render();
-    } catch (err) { console.error(err); toast('الملف مش مقروء'); }
+    } catch (err) { console.error(err); toast('ده مش ملف إكسل صالح (' + Math.max(1, Math.round((file.size || 0) / 1024)) + ' ك.ب) — لو الملف JSON استخدم زرار «استرجاع نسخة احتياطية»'); }
   };
   fr.readAsArrayBuffer(file);
 }
