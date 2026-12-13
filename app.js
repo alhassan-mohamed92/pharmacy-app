@@ -788,6 +788,14 @@ function exportJson() {
   a.download = 'نسخة-صيدلية-' + todayISO() + '.json'; a.click();
   toast('اتنزلت النسخة');
 }
+function pickBackup(d) {
+  const isData = x => x && typeof x === 'object' && ['sales', 'expenses', 'withdrawals', 'payments', 'shortages', 'drawer'].some(k => Array.isArray(x[k]));
+  if (isData(d)) return { payload: d, fmt: 'التطبيق (مسطّح)' };
+  if (d && isData(d.data)) return { payload: d.data, fmt: 'الويب (مغلّف)' };
+  if (d && isData(d.backup)) return { payload: d.backup, fmt: 'نسخة مغلّفة' };
+  if (d && isData(d.db)) return { payload: d.db, fmt: 'نسخة مغلّفة' };
+  return null;
+}
 function importJson(file) {
   if (!file) return;
   const kb = Math.max(1, Math.round(file.size / 1024));
@@ -804,20 +812,23 @@ function importJson(file) {
       toast('الملف مش JSON صالح (' + kb + ' ك.ب) — ' + String(err && err.message || '').slice(0, 40));
       return;
     }
-    if (!d || (!d.sales && !d.expenses && !d.withdrawals && !d.payments)) {
-      toast('الملف مفتوح بس مفيش جواه بيانات صيدلية (اسمه: ' + (file.name || '') + ')');
+    const pick = pickBackup(d);
+    if (!pick) {
+      const keys = (d && typeof d === 'object') ? Object.keys(d).slice(0, 6).join(', ') : typeof d;
+      toast('الملف مش صيغة نسخة صيدلية معروفة — لقيت: ' + keys + ' · الملف: ' + (file.name || ''));
       return;
     }
+    const d2 = pick.payload;
     let res = '';
     const empty = !alive('sales').length && !alive('expenses').length && !alive('withdrawals').length;
-    try { res = empty ? rawRestore(d) : applyBackup(d); }
+    try { res = empty ? rawRestore(d2) : applyBackup(d2); }
     catch (err) {
-      try { res = rawRestore(d); }
+      try { res = rawRestore(d2); }
       catch (err2) { toast('الاسترجاع وقف: ' + String(err2 && err2.message || err2).slice(0, 50)); return; }
     }
     dirty = true; save();
     try { render(); } catch (err) { }
-    toast('اترجعت: ' + res);
+    toast('اترجعت (' + pick.fmt + '): ' + res);
   };
   fr.readAsText(file, 'utf-8');
 }
