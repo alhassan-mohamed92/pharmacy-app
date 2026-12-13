@@ -131,8 +131,15 @@ function updateSyncDot() {
   if (lbl) lbl.textContent = !url ? 'البيانات على الجهاز (مفيش مزامنة)' : (dirty ? 'فيه تعديلات مش متزامنة' : 'متزامن');
 }
 const SYNC_TYPES = ['sales', 'expenses', 'withdrawals', 'payments', 'shortages', 'drawer'];
+function ensureArrays() {
+  ['sales', 'expenses', 'withdrawals', 'payments', 'shortages', 'drawer', 'salaries', 'fixed'].forEach(t => { if (!Array.isArray(db[t])) db[t] = []; });
+  if (!Array.isArray(db.companies)) db.companies = DEFAULT_DB().companies.slice();
+  if (!db.barcodes || typeof db.barcodes !== 'object') db.barcodes = {};
+  if (!db.settings) db.settings = DEFAULT_DB().settings;
+}
 function mergeInto(type, incoming) {
   if (!Array.isArray(incoming)) return 0;
+  if (!Array.isArray(db[type])) db[type] = [];
   let changed = 0;
   const map = new Map(db[type].map(r => [r.id, r]));
   incoming.forEach(r => {
@@ -634,6 +641,7 @@ function importJson(file) {
   if (!file) return;
   const kb = Math.max(1, Math.round(file.size / 1024));
   if (!file.size) { toast('الملف فاضي (٠ ك.ب) — نزّله تاني واختاره من «التنزيلات»'); return; }
+  toast('بيقرا الملف (' + kb + ' ك.ب)…');
   const fr = new FileReader();
   fr.onerror = () => toast('مش قادر أقرا الملف من الموبايل — جرّب تختاره من مجلد «التنزيلات»');
   fr.onload = e => {
@@ -650,8 +658,12 @@ function importJson(file) {
       return;
     }
     let res = '';
-    try { res = applyBackup(d); }
-    catch (err) { toast('الاسترجاع وقف عند القراءة: ' + String(err && err.message || err).slice(0, 50)); return; }
+    const empty = !alive('sales').length && !alive('expenses').length && !alive('withdrawals').length;
+    try { res = empty ? rawRestore(d) : applyBackup(d); }
+    catch (err) {
+      try { res = rawRestore(d); }
+      catch (err2) { toast('الاسترجاع وقف: ' + String(err2 && err2.message || err2).slice(0, 50)); return; }
+    }
     dirty = true; save();
     try { render(); } catch (err) { }
     toast('اترجعت: ' + res);
@@ -659,14 +671,25 @@ function importJson(file) {
   fr.readAsText(file, 'utf-8');
 }
 function applyBackup(d) {
+  ensureArrays();
   let added = 0;
   mutated = true;
-  SYNC_TYPES.forEach(t => { added += mergeInto(t, d[t]); });
-  if (Array.isArray(d.salaries)) mergeInto('salaries', d.salaries);
-  if (Array.isArray(d.fixed)) mergeInto('fixed', d.fixed);
+  SYNC_TYPES.concat(['salaries', 'fixed']).forEach(t => {
+    try { added += mergeInto(t, d[t]); } catch (e) { console.warn('merge ' + t, e); }
+  });
   if (Array.isArray(d.companies)) d.companies.forEach(c => { if (c && !db.companies.includes(c)) db.companies.push(c); });
   if (d.barcodes && typeof d.barcodes === 'object') db.barcodes = Object.assign({}, db.barcodes, d.barcodes);
-  return added + ' سجل';
+  ensureArrays();
+  return added + ' سجل (بيع ' + db.sales.length + ' · مصروفات ' + db.expenses.length + ')';
+}
+/* استرجاع كامل بدون دمج — للطوارئ لو الدمج فشل */
+function rawRestore(d) {
+  SYNC_TYPES.concat(['salaries', 'fixed']).forEach(t => { if (Array.isArray(d[t])) db[t] = d[t].slice(); });
+  if (Array.isArray(d.companies) && d.companies.length) db.companies = d.companies.slice();
+  if (d.barcodes && typeof d.barcodes === 'object') db.barcodes = Object.assign({}, d.barcodes);
+  if (d.settings && typeof d.settings === 'object') db.settings = Object.assign(DEFAULT_DB().settings, d.settings);
+  ensureArrays();
+  return 'استرجاع كامل: ' + db.sales.length + ' بيع · ' + db.expenses.length + ' مصروف';
 }
 
 /* ---------- boot ---------- */
