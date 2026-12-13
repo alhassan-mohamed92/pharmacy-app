@@ -317,7 +317,7 @@ function svgSplit(parts) {
     '<div class="row wrap" style="gap:10px;margin-top:8px">' + parts.map(p => '<span class="hint"><span style="color:' + p.color + '">■</span> ' + p.label + ' ' + money(p.value) + '</span>').join('') + '</div>';
 }
 
-function kfmt(v) { const x = n(v); if (Math.abs(x) >= 1000) { const k = x / 1000; return (Math.abs(k) >= 10 ? Math.round(k) : k.toFixed(1).replace(/\.0$/, '')) + 'k'; } return String(Math.round(x)); }
+function kfmt(v) { const x = n(v); if (Math.abs(x) >= 10000) return (x / 1000).toFixed(1) + 'k'; return money(Math.round(x)); }
 function svgGrouped(items, opts) {
   const o = Object.assign({ h: 170, barW: 13, gapIn: 4, gapOut: 16 }, opts || {});
   if (!items.length) return '<div class="empty">مفيش بيانات</div>';
@@ -637,8 +637,6 @@ function viewReports() {
       { v: rows.reduce((a, r) => a + n(r.visa), 0), color: C_NAVY },
       { v: rows.reduce((a, r) => a + n(r.credit), 0), color: C_AMBER }] };
   });
-  const hasSplit = splitBars.some(b => b.parts.some(x => x.v > 0));
-  const ySale = yKeys.map((k, i) => ({ label: AR_MONTHS[i], value: monthTotals(k, ui.branch).sale }));
   const years = Array.from(new Set(alive('sales').map(r => r.date.slice(0, 4)))).sort();
   return `
   <div class="card"><div class="row wrap" style="gap:10px">
@@ -658,9 +656,10 @@ function viewReports() {
   <div class="card"><h2><span class="dot"></span>شهور ${esc(String(year))} — بيع ومصروفات</h2>
     <div style="height:165px;overflow:hidden">${svgGrouped(yPair, { h: 165 })}</div>
   </div>
-  <div class="card"><h2><span class="dot"></span>طريقة البيع — شهور ${esc(String(year))}</h2>
-    ${hasSplit ? svgStacked(splitBars, { h: 165 }) + '<div class="row wrap" style="gap:12px;margin-top:6px;justify-content:flex-end"><span class="hint"><span style="color:' + C_TEAL + '">■</span> كاش</span><span class="hint"><span style="color:' + C_NAVY + '">■</span> فيزا</span><span class="hint"><span style="color:' + C_AMBER + '">■</span> آجل</span></div>'
-      : '<div class="hint" style="margin-bottom:6px">إجمالي البيع</div>' + svgDayBars(ySale, { h: 165 }) + '<div class="hint" style="margin-top:6px">التفصيل كاش/فيزا/آجل بيبدأ من الأيام اللي اتسجلت في التطبيق.</div>'}
+  <div class="card"><h2><span class="dot"></span>شهور ${esc(String(year))} — البيع والمصروفات والصافي</h2>
+    <table><thead><tr><th>الشهر</th><th>البيع</th><th>المصروفات</th><th>الصافي</th></tr></thead><tbody>
+    ${yPair.map(r => `<tr><td>${r.label}</td><td class="num">${money(r.a)}</td><td class="num">${money(r.b)}</td><td class="num" style="color:${(r.a - r.b) < 0 ? '#C0392B' : '#1F9D55'}">${money(r.a - r.b)}</td></tr>`).join('')}
+    </tbody></table>
   </div>
   <div class="card"><h2><span class="dot"></span>بيع ${esc(monthLabel(ym))} يوم بيوم</h2>
     ${svgDayBars(daySeries, { h: 190 })}
